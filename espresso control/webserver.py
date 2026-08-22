@@ -19,16 +19,24 @@ class WebServer:
         """Get the most recent path requested by a client"""
         return self._current_path
         
-    def connect_wifi(self):
+    async def connect_wifi(self, timeout=15):
+        """Attempt to connect to Wi-Fi without blocking the event loop.
+        Returns True on success, False on timeout/failure."""
         self.wlan = network.WLAN(network.STA_IF)
         self.wlan.active(True)
         self.wlan.connect(mysecrets['SSID'], mysecrets['key'])
+
+        elapsed = 0
         while self.wlan.ifconfig()[0] == '0.0.0.0':
-            print('.', end=' ')
-            time.sleep(1)
+            if elapsed >= timeout:
+                print(f"Wi-Fi connect timed out after {timeout}s")
+                return False
+            await asyncio.sleep(1)   # yields to the event loop instead of blocking it
+            elapsed += 1
+
         self.ip_address = self.wlan.ifconfig()[0]
         print(f'Connected - IP: {self.ip_address}')
-        return self.ip_address
+        return True
     
     def check_wifi(self):
         if self.wlan:
@@ -223,15 +231,23 @@ class WebServer:
             print(f"Server error: {e}")
         finally:
             s.close()
-
+            
     async def start(self):
-        """Start the web server"""
-        if not self.ip_address:
-            self.connect_wifi()
-        await asyncio.sleep(0.1)
+        """Start the web server as a background task — returns immediately,
+        doesn't block the caller even if Wi-Fi is slow or fails."""
         if not self.server_task:
-            self.server_task = asyncio.create_task(self.serve())
+            self.server_task = asyncio.create_task(self._run())
         return self.server_task
+
+    async def _run(self):
+        """Start the web server"""
+        connected = await self.connect_wifi()
+        if not connected:
+            # keep retrying in the background without holding anything up
+            while not connected:
+                await asyncio.sleep(10)
+                connected = await self.connect_wifi()
+        await self.serve()
 
     def stop(self):
         """Stop the web server"""

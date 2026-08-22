@@ -1,1 +1,1 @@
-mysecrets = {'SSID': 'your_ssid', 'key': 'your_password'}
+mysecrets = {'SSID': 'ssid', 'key': 'password'}
