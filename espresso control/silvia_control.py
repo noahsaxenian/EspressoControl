@@ -66,6 +66,8 @@ class SilviaControl:
         self.alarm_time_str = None
         self.timezone = -5 # EST (UTC - 5)
         
+        self.timeout_task = None
+        
         self.server = WebServer(self)
         if self.on:
             self.power_switch('on')
@@ -169,10 +171,17 @@ class SilviaControl:
         self.tsic.stop()
         self.set_temp(None)
         
+        if self.timeout_task:
+            self.timeout_task.cancel()
+            self.timeout_task = None
+        
     def turn_on(self):
         self.on = True
         self.set_temp(self.mode_temps[self.mode])
         self.tsic.start()
+        
+        self.start_timeout()
+        
         
     def power_switch(self, on_string):
         self.on = (on_string == "on")
@@ -183,6 +192,7 @@ class SilviaControl:
         return f"Power set {on_string}"
         
     def mode_switch(self, mode=None):
+        self.start_timeout()
         if mode:
             self.mode = mode
             self.set_temp(self.mode_temps[self.mode])
@@ -234,8 +244,16 @@ class SilviaControl:
             "temp_history": self.temp_history
         }
         return response_data
-    
-    
+        
+    def start_timeout(self, timeout_min=30):
+        if self.timeout_task:
+            self.timeout_task.cancel()
+        self.timeout_task = asyncio.create_task(self._timeout(timeout_min * 60))
+
+    async def _timeout(self, secs):
+        await asyncio.sleep(secs)
+        self.timeout_task = None
+        self.turn_off()
     
     def schedule_alarm(self, alarm_time_string, current_time_str):
         if alarm_time_string:
